@@ -15,12 +15,8 @@ import {
   handleCustomerNotificationInteraction,
   hasCustomerActionButtons,
   isForceLogoutPush,
-  hasCustomerActionButtons,
 } from './src/services/notificationService';
 
-// Background & terminated FCM handler (must be registered outside React lifecycle).
-// Display Notifee notification for data-only pushes AND replace any plain OS FCM banner
-// when the payload includes data/action buttons so actions and colored logo appear even when app is closed.
 // Background & terminated FCM handler (must be registered outside React lifecycle).
 // Display Notifee notification for data-only pushes AND replace any plain OS FCM banner
 // when the payload includes data/action buttons so actions and colored logo appear even when app is closed.

@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, ActivityIndicator, Text, StyleSheet, Image } from 'react-native';
-import { View, ActivityIndicator, Text, StyleSheet, Image } from 'react-native';
 import { theme } from '../theme';
 
 interface LoadingScreenProps {
