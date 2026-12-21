@@ -40,9 +40,16 @@ const LoginScreen = () => {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
-  const { login, requestOtp } = useAuthStore();
+  const { login, requestOtp, authNotice, clearAuthNotice } = useAuthStore();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
+
+  useEffect(() => {
+    if (authNotice) {
+      setErrorMessage(authNotice);
+      clearAuthNotice();
+    }
+  }, [authNotice, clearAuthNotice]);
 
   useEffect(() => {
     if (resendCooldown <= 0) {

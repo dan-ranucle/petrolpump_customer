@@ -407,9 +407,19 @@ export const handleCustomerNotificationInteraction = async (
   navigateFromNotification(data, resolvedAction ?? undefined);
 };
 
-export const startCustomerPushListeners = (onIncomingNotification?: () => void): (() => void) => {
+export const isForceLogoutPush = (data?: Record<string, any> | null): boolean =>
+  data?.type === 'ACCOUNT_INACTIVE' || data?.actionType === 'FORCE_LOGOUT';
+
+export const startCustomerPushListeners = (
+  onIncomingNotification?: () => void,
+  onForceLogout?: (message?: string) => void,
+): (() => void) => {
   const unsubMessage = messaging().onMessage(async (remoteMessage) => {
     try {
+      if (isForceLogoutPush(remoteMessage.data as Record<string, any> | undefined)) {
+        onForceLogout?.('Your account is inactive. Please contact the administrator.');
+        return;
+      }
       await displayForegroundNotification(remoteMessage);
       onIncomingNotification?.();
     } catch (err) {

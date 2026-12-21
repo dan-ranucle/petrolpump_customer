@@ -5,6 +5,7 @@
 globalThis.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;
 
 import { AppRegistry } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging from '@react-native-firebase/messaging';
 import notifee, { EventType } from '@notifee/react-native';
 import App from './App';
@@ -13,6 +14,7 @@ import {
   displayForegroundNotification,
   handleCustomerNotificationInteraction,
   hasCustomerActionButtons,
+  isForceLogoutPush,
 } from './src/services/notificationService';
 
 // Background & terminated FCM handler (must be registered outside React lifecycle).
@@ -20,6 +22,10 @@ import {
 // when the payload includes data/action buttons so actions and colored logo appear even when app is closed.
 messaging().setBackgroundMessageHandler(async (remoteMessage) => {
   if (!remoteMessage.data) return;
+  if (isForceLogoutPush(remoteMessage.data)) {
+    await AsyncStorage.removeItem('userToken');
+    return;
+  }
   const shouldReplaceSystemBanner =
     Boolean(remoteMessage.notification) &&
     (hasCustomerActionButtons(remoteMessage.data) ||

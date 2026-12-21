@@ -8,6 +8,13 @@ export const BASE_URL = rawApiUrl
   ? (API_BASE_URL.endsWith('/customer-app') ? API_BASE_URL : `${API_BASE_URL}/customer-app`)
   : '';
 
+type UnauthorizedHandler = (message?: string) => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export const setUnauthorizedHandler = (handler: UnauthorizedHandler | null) => {
+  unauthorizedHandler = handler;
+};
+
 export const fetchWithAuth = async (endpoint: string, options: RequestInit = {}) => {
   const token = await AsyncStorage.getItem('userToken');
   const headers = {
@@ -48,8 +55,11 @@ export const fetchWithAuth = async (endpoint: string, options: RequestInit = {})
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
+    const isAuthEndpoint = endpoint.startsWith('/auth/');
+    const isAccountInactive = data?.code === 'ACCOUNT_INACTIVE';
+    if ((response.status === 401 || (response.status === 403 && isAccountInactive)) && !isAuthEndpoint) {
       await AsyncStorage.removeItem('userToken');
+      unauthorizedHandler?.(data?.message);
     }
     throw new Error(data.message || data.error || 'Something went wrong. Please try again.');
   }
