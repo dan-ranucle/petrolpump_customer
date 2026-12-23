@@ -34,10 +34,18 @@ class LocationService {
         return false;
       }
     }
-    // iOS permissions are handled via info.plist and auto-prompted by the OS when getCurrentPosition is called,
-    // but best practice is to request via react-native-permissions. For this NFP, we'll rely on Geolocation's requestAuthorization
-    Geolocation.requestAuthorization();
-    return true;
+    // Request iOS location authorization and wait for the user's response
+    return new Promise((resolve) => {
+      try {
+        Geolocation.requestAuthorization(
+          () => resolve(true),
+          () => resolve(false),
+        );
+      } catch (err) {
+        console.warn(err);
+        resolve(false);
+      }
+    });
   }
 
   getCurrentLocation(): Promise<LocationResult> {

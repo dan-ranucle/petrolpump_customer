@@ -1,3 +1,9 @@
+# Match Android (newArchEnabled=false) and prevent RN 0.76 nil vs '1' Fabric linker mismatch
+ENV['RCT_NEW_ARCH_ENABLED'] = '0'
+
+# Required when using USE_FRAMEWORKS=static with @react-native-firebase
+$RNFirebaseAsStaticFramework = true
+
 # Resolve react_native_pods.rb with node to allow for hoisting
 require Pod::Executable.execute_command('node', ['-p',
   'require.resolve(

@@ -1,11 +1,20 @@
 #import "AppDelegate.h"
 
 #import <React/RCTBundleURLProvider.h>
+#if __has_include(<Firebase/Firebase.h>)
+#import <Firebase/Firebase.h>
+#endif
 
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
+#if __has_include(<Firebase/Firebase.h>)
+  if ([[NSBundle mainBundle] pathForResource:@"GoogleService-Info" ofType:@"plist"] != nil && [FIRApp defaultApp] == nil) {
+    [FIRApp configure];
+  }
+#endif
+
   self.moduleName = @"PetrolpumpApp";
   // You can add your custom initial props in the dictionary below.
   // They will be passed down to the ViewController used by React Native.

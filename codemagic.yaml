@@ -9,6 +9,7 @@ workflows:
         XCODE_SCHEME: "PetrolpumpApp"
         # Needed by ios/Podfile for @react-native-firebase Swift pods
         USE_FRAMEWORKS: "static"
+        RCT_NEW_ARCH_ENABLED: "0"
         # Override in Codemagic UI environment variables or replace with a server URL reachable from your iPhone
         API_URL: "https://rewardapi.vardanrealty.com/api/v1"
       node: 20
@@ -86,6 +87,7 @@ workflows:
         XCODE_SCHEME: "PetrolpumpApp"
         # Needed by ios/Podfile for @react-native-firebase Swift pods
         USE_FRAMEWORKS: "static"
+        RCT_NEW_ARCH_ENABLED: "0"
         # Override in Codemagic UI environment variables with your production API URL
         API_URL: "https://rewardapi.vardanrealty.com/api/v1"
       node: 20

@@ -1,6 +1,7 @@
 import { Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
+import Share from 'react-native-share';
 import notifee, {
   AndroidAction,
   AndroidImportance,
@@ -391,7 +392,11 @@ export const handleCustomerNotificationInteraction = async (
       const fileUrl = data.filePath.startsWith('file://')
         ? data.filePath
         : `file://${data.filePath}`;
-      Linking.openURL(fileUrl).catch(() => {});
+      await Share.open({
+        url: fileUrl,
+        type: 'application/pdf',
+        failOnCancel: false,
+      }).catch(() => {});
     }
     return;
   }
@@ -414,26 +419,43 @@ export const startCustomerPushListeners = (
   onIncomingNotification?: () => void,
   onForceLogout?: (message?: string) => void,
 ): (() => void) => {
-  const unsubMessage = messaging().onMessage(async (remoteMessage) => {
-    try {
-      if (isForceLogoutPush(remoteMessage.data as Record<string, any> | undefined)) {
-        onForceLogout?.('Your account is inactive. Please contact the administrator.');
-        return;
+  let unsubMessage = () => {};
+  let unsubTokenRefresh = () => {};
+  let unsubOpenedApp = () => {};
+
+  try {
+    unsubMessage = messaging().onMessage(async (remoteMessage) => {
+      try {
+        if (isForceLogoutPush(remoteMessage.data as Record<string, any> | undefined)) {
+          onForceLogout?.('Your account is inactive. Please contact the administrator.');
+          return;
+        }
+        await displayForegroundNotification(remoteMessage);
+        onIncomingNotification?.();
+      } catch (err) {
+        console.warn('[CustomerPush] Foreground display error:', err);
       }
-      await displayForegroundNotification(remoteMessage);
-      onIncomingNotification?.();
-    } catch (err) {
-      console.warn('[CustomerPush] Foreground display error:', err);
-    }
-  });
+    });
 
-  const unsubTokenRefresh = messaging().onTokenRefresh((newToken) => {
-    void refreshCustomerDeviceToken(newToken);
-  });
+    unsubTokenRefresh = messaging().onTokenRefresh((newToken) => {
+      void refreshCustomerDeviceToken(newToken);
+    });
 
-  const unsubOpenedApp = messaging().onNotificationOpenedApp((remoteMessage) => {
-    void handleCustomerNotificationInteraction(remoteMessage.data);
-  });
+    unsubOpenedApp = messaging().onNotificationOpenedApp((remoteMessage) => {
+      void handleCustomerNotificationInteraction(remoteMessage.data);
+    });
+
+    messaging()
+      .getInitialNotification()
+      .then((initialMessage) => {
+        if (initialMessage) {
+          void handleCustomerNotificationInteraction(initialMessage.data);
+        }
+      })
+      .catch((err) => console.warn('[CustomerPush] getInitialNotification failed:', err));
+  } catch (err) {
+    console.warn('[CustomerPush] Firebase listeners skipped:', err);
+  }
 
   const unsubNotifeeForeground = notifee.onForegroundEvent(({ type, detail }) => {
     if (type === EventType.PRESS || type === EventType.ACTION_PRESS) {
@@ -447,15 +469,6 @@ export const startCustomerPushListeners = (
       onIncomingNotification?.();
     }
   });
-
-  messaging()
-    .getInitialNotification()
-    .then((initialMessage) => {
-      if (initialMessage) {
-        void handleCustomerNotificationInteraction(initialMessage.data);
-      }
-    })
-    .catch((err) => console.warn('[CustomerPush] getInitialNotification failed:', err));
 
   notifee
     .getInitialNotification()

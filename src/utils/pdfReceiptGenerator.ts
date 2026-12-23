@@ -1,6 +1,7 @@
 import { Platform, PermissionsAndroid, NativeModules } from 'react-native';
 import RNFS from 'react-native-fs';
 import notifee, { AndroidImportance } from '@notifee/react-native';
+import Share from 'react-native-share';
 import jsPDF from 'jspdf';
 
 // Try importing RNHTMLtoPDF dynamically if available natively
@@ -591,5 +592,16 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
   }
 
   await showFallbackReceiptNotification(fileNameWithExt, generatedPath);
+  const iosFileUrl = generatedPath.startsWith('file://')
+    ? generatedPath
+    : `file://${generatedPath}`;
+  await Share.open({
+    url: iosFileUrl,
+    type: 'application/pdf',
+    filename: sanitizedFileName,
+    failOnCancel: false,
+  }).catch((shareErr) => {
+    console.warn('iOS receipt share sheet error:', shareErr);
+  });
   return generatedPath;
 };
