@@ -69,3 +69,27 @@ files.forEach(file => {
 });
 
 console.log('Patched react-native-screens successfully!');
+
+// Guard @react-native-firebase/messaging iOS +load observer so it doesn't crash
+// on launch when GoogleService-Info.plist is not bundled ([FIRApp defaultApp] == nil).
+const rnfbNotifCenterPath = path.join(
+  __dirname,
+  'node_modules',
+  '@react-native-firebase',
+  'messaging',
+  'ios',
+  'RNFBMessaging',
+  'RNFBMessaging+NSNotificationCenter.m',
+);
+if (fs.existsSync(rnfbNotifCenterPath)) {
+  let content = fs.readFileSync(rnfbNotifCenterPath, 'utf8');
+  const guard = '  if ([FIRApp defaultApp] == nil) { return; }';
+  const target =
+    '- (void)application_onDidFinishLaunchingNotification:(nonnull NSNotification *)notification {';
+  if (content.includes(target) && !content.includes(guard)) {
+    content = content.replace(target, `${target}\n${guard}`);
+    fs.writeFileSync(rnfbNotifCenterPath, content);
+    console.log('Patched RNFBMessaging+NSNotificationCenter.m for missing GoogleService-Info.plist!');
+  }
+}
+
