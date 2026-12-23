@@ -70,17 +70,18 @@ files.forEach(file => {
 
 console.log('Patched react-native-screens successfully!');
 
-// Guard @react-native-firebase/messaging iOS +load observer so it doesn't crash
+// Guard @react-native-firebase/messaging iOS native hooks so they don't crash
 // on launch when GoogleService-Info.plist is not bundled ([FIRApp defaultApp] == nil).
-const rnfbNotifCenterPath = path.join(
+const rnfbMessagingDir = path.join(
   __dirname,
   'node_modules',
   '@react-native-firebase',
   'messaging',
   'ios',
   'RNFBMessaging',
-  'RNFBMessaging+NSNotificationCenter.m',
 );
+
+const rnfbNotifCenterPath = path.join(rnfbMessagingDir, 'RNFBMessaging+NSNotificationCenter.m');
 if (fs.existsSync(rnfbNotifCenterPath)) {
   let content = fs.readFileSync(rnfbNotifCenterPath, 'utf8');
   const guard = '  if ([FIRApp defaultApp] == nil) { return; }';
@@ -90,6 +91,47 @@ if (fs.existsSync(rnfbNotifCenterPath)) {
     content = content.replace(target, `${target}\n${guard}`);
     fs.writeFileSync(rnfbNotifCenterPath, content);
     console.log('Patched RNFBMessaging+NSNotificationCenter.m for missing GoogleService-Info.plist!');
+  }
+}
+
+const rnfbModulePath = path.join(rnfbMessagingDir, 'RNFBMessagingModule.m');
+if (fs.existsSync(rnfbModulePath)) {
+  let content = fs.readFileSync(rnfbModulePath, 'utf8');
+  const target =
+    '  constants[@"isAutoInitEnabled"] =\n      @([RCTConvert BOOL:@([FIRMessaging messaging].autoInitEnabled)]);';
+  const replacement =
+    '  BOOL autoInitEnabled = [FIRApp defaultApp] != nil ? [FIRMessaging messaging].autoInitEnabled : NO;\n  constants[@"isAutoInitEnabled"] =\n      @([RCTConvert BOOL:@(autoInitEnabled)]);';
+  if (content.includes(target)) {
+    content = content.replace(target, replacement);
+    fs.writeFileSync(rnfbModulePath, content);
+    console.log('Patched RNFBMessagingModule.m constantsToExport for missing GoogleService-Info.plist!');
+  }
+}
+
+const rnfbDelegatePath = path.join(rnfbMessagingDir, 'RNFBMessaging+FIRMessagingDelegate.m');
+if (fs.existsSync(rnfbDelegatePath)) {
+  let content = fs.readFileSync(rnfbDelegatePath, 'utf8');
+  const target = '    [FIRMessaging messaging].delegate = strongSelf;';
+  const replacement =
+    '    if ([FIRApp defaultApp] != nil) {\n      [FIRMessaging messaging].delegate = strongSelf;\n    }';
+  if (content.includes(target) && !content.includes('if ([FIRApp defaultApp] != nil)')) {
+    content = content.replace(target, replacement);
+    fs.writeFileSync(rnfbDelegatePath, content);
+    console.log('Patched RNFBMessaging+FIRMessagingDelegate.m for missing GoogleService-Info.plist!');
+  }
+}
+
+const rnfbAppDelegatePath = path.join(rnfbMessagingDir, 'RNFBMessaging+AppDelegate.m');
+if (fs.existsSync(rnfbAppDelegatePath)) {
+  let content = fs.readFileSync(rnfbAppDelegatePath, 'utf8');
+  const target =
+    '#ifdef DEBUG\n  [[FIRMessaging messaging] setAPNSToken:deviceToken type:FIRMessagingAPNSTokenTypeSandbox];\n#else\n  [[FIRMessaging messaging] setAPNSToken:deviceToken type:FIRMessagingAPNSTokenTypeProd];\n#endif';
+  const replacement =
+    '  if ([FIRApp defaultApp] != nil) {\n#ifdef DEBUG\n    [[FIRMessaging messaging] setAPNSToken:deviceToken type:FIRMessagingAPNSTokenTypeSandbox];\n#else\n    [[FIRMessaging messaging] setAPNSToken:deviceToken type:FIRMessagingAPNSTokenTypeProd];\n#endif\n  }';
+  if (content.includes(target) && !content.includes('if ([FIRApp defaultApp] != nil)')) {
+    content = content.replace(target, replacement);
+    fs.writeFileSync(rnfbAppDelegatePath, content);
+    console.log('Patched RNFBMessaging+AppDelegate.m for missing GoogleService-Info.plist!');
   }
 }
 
