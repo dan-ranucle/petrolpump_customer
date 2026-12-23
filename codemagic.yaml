@@ -10,7 +10,7 @@ workflows:
         # Needed by ios/Podfile for @react-native-firebase Swift pods
         USE_FRAMEWORKS: "static"
         # Override in Codemagic UI environment variables or replace with a server URL reachable from your iPhone
-        API_URL: "http://192.168.1.36:5000/api/v1"
+        API_URL: "https://rewardapi.vardanrealty.com/api/v1"
       node: 20
       xcode: latest
       cocoapods: default
