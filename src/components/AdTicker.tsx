@@ -15,6 +15,8 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import RNFS from 'react-native-fs';
+import { SvgUri } from 'react-native-svg';
 import Video from 'react-native-video';
 import { API_BASE_URL, fetchWithAuth } from '../services/apiClient';
 
@@ -179,6 +181,81 @@ let sessionAdsCache: Advertisement[] = [];
 let sessionLoaded = false;
 let sessionClosedIds: Record<string, boolean> = {};
 let sessionRecordedIds: Set<string> = new Set();
+
+const ResilientAdImage: React.FC<{ uri: string; adId: string; title?: string }> = ({
+  uri,
+  adId,
+  title,
+}) => {
+  const [resolvedUri, setResolvedUri] = useState<string>(uri);
+  const [triedLocalDownload, setTriedLocalDownload] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setResolvedUri(uri);
+    setTriedLocalDownload(false);
+    setLoadError(null);
+  }, [uri]);
+
+  const isSvg = /\.svg(\?.*)?$/i.test(resolvedUri) || /^data:image\/svg\+xml/i.test(resolvedUri);
+
+  const handleImageError = async (errMsg?: string) => {
+    if (triedLocalDownload || /^data:/i.test(uri) || /^file:/i.test(uri)) {
+      setLoadError(errMsg || 'Image failed to load');
+      return;
+    }
+    setTriedLocalDownload(true);
+    try {
+      const token = await AsyncStorage.getItem('userToken');
+      const extMatch = uri.split('?')[0].match(/\.(png|jpe?g|gif|webp|bmp)$/i);
+      const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+      const safeId = adId.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const localPath = `${RNFS.CachesDirectoryPath}/ad_${safeId}.${ext}`;
+      const res = await RNFS.downloadFile({
+        fromUrl: uri,
+        toFile: localPath,
+        headers: {
+          Accept: 'image/*,*/*;q=0.8',
+          'Bypass-Tunnel-Reminder': 'true',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      }).promise;
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        setResolvedUri(`file://${localPath}`);
+        setLoadError(null);
+      } else {
+        setLoadError(`HTTP ${res.statusCode}`);
+      }
+    } catch (e: any) {
+      setLoadError(e?.message || errMsg || 'Download failed');
+    }
+  };
+
+  if (loadError) {
+    return (
+      <View style={styles.adFallbackWrap}>
+        <Text style={styles.adFallbackTitle} numberOfLines={2}>
+          {title || 'Advertisement'}
+        </Text>
+      </View>
+    );
+  }
+
+  if (isSvg) {
+    return <SvgUri uri={resolvedUri} width="100%" height="100%" />;
+  }
+
+  return (
+    <Image
+      source={{ uri: resolvedUri }}
+      style={styles.posterImage}
+      resizeMode="contain"
+      onError={(e) => {
+        void handleImageError(e?.nativeEvent?.error);
+      }}
+    />
+  );
+};
 
 const AdTicker = () => {
   const [ads, setAds] = useState<Advertisement[]>(sessionAdsCache);
@@ -371,13 +448,7 @@ const AdTicker = () => {
         />
       );
     }
-    return (
-      <Image
-        source={{ uri: ad.mediaUrl }}
-        style={styles.posterImage}
-        resizeMode="contain"
-      />
-    );
+    return <ResilientAdImage uri={ad.mediaUrl} adId={ad.id} title={ad.title} />;
   };
 
   const bottomClearance = 0;
@@ -480,6 +551,20 @@ const styles = StyleSheet.create({
   posterImage: {
     width: '100%',
     height: '100%',
+  },
+  adFallbackWrap: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    backgroundColor: '#F1F5F9',
+  },
+  adFallbackTitle: {
+    color: '#052333',
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   videoPlayer: {
     width: '100%',

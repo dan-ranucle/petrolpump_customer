@@ -365,6 +365,58 @@ export const displayForegroundNotification = async (
   }
 };
 
+export const displayLocalCustomerNotification = async (
+  notification: CustomerNotification,
+): Promise<void> => {
+  const title = notification.title || 'Vardan FuelPerks';
+  const body = notification.message || '';
+  if (!title && !body) return;
+
+  const extraData =
+    notification.data && typeof notification.data === 'object' ? notification.data : {};
+  const mergedData: Record<string, any> = {
+    ...extraData,
+    notificationId: notification.id,
+    type: notification.type || '',
+    ...(notification.actionType ? { actionType: notification.actionType } : {}),
+    ...(Array.isArray(notification.actions) && notification.actions.length > 0
+      ? { actions: notification.actions }
+      : {}),
+  };
+
+  const parsedActions = parseCustomerActions(mergedData);
+  const iosCategoryId = await ensureIOSCustomerCategory(parsedActions);
+
+  const stringData: Record<string, string> = {};
+  for (const [k, v] of Object.entries(mergedData)) {
+    if (v !== undefined && v !== null) {
+      stringData[k] = typeof v === 'string' ? v : JSON.stringify(v);
+    }
+  }
+
+  if (Platform.OS === 'ios') {
+    await notifee.requestPermission().catch(() => {});
+  }
+
+  await notifee.displayNotification({
+    id: notification.id,
+    title,
+    body,
+    data: stringData,
+    ios: {
+      ...(iosCategoryId ? { categoryId: iosCategoryId } : {}),
+      sound: 'default',
+      foregroundPresentationOptions: {
+        alert: true,
+        banner: true,
+        list: true,
+        sound: true,
+        badge: true,
+      },
+    },
+  });
+};
+
 export const executeCustomerNotificationAction = async (
   notificationId: string,
   actionId: string,

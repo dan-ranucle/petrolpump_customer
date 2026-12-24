@@ -69,6 +69,7 @@ jest.mock('react-native-fs', () => ({
   exists: jest.fn(() => Promise.resolve(false)),
   mkdir: jest.fn(() => Promise.resolve()),
   unlink: jest.fn(() => Promise.resolve()),
+  downloadFile: jest.fn(() => ({ promise: Promise.resolve({ statusCode: 200 }) })),
 }));
 
 jest.mock('react-native-share', () => ({
@@ -96,6 +97,7 @@ jest.mock('react-native-svg', () => {
     __esModule: true,
     default: MockSvg,
     Svg: MockSvg,
+    SvgUri: MockSvg,
     Path: MockSvg,
     Circle: MockSvg,
     Rect: MockSvg,
