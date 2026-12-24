@@ -27,13 +27,22 @@ const normalizeMediaUrl = (rawUrl?: string | null): string | null => {
   if (/^data:/i.test(trimmed)) {
     return trimmed.replace(/\s+/g, '');
   }
+  const apiOriginMatch = API_BASE_URL.match(/^(https?):\/\/([^/]+)/i);
+  const apiScheme = apiOriginMatch ? apiOriginMatch[1].toLowerCase() : 'https';
+  const apiHost = apiOriginMatch ? apiOriginMatch[2].toLowerCase() : '';
+  const apiOrigin = apiOriginMatch ? `${apiScheme}://${apiHost}` : '';
+
   let resolved = trimmed;
   if (!/^https?:\/\//i.test(resolved)) {
-    const originMatch = API_BASE_URL.match(/^https?:\/\/[^/]+/i);
-    const origin = originMatch ? originMatch[0] : '';
-    resolved = origin
-      ? `${origin}${resolved.startsWith('/') ? resolved : `/${resolved}`}`
+    resolved = apiOrigin
+      ? `${apiOrigin}${resolved.startsWith('/') ? resolved : `/${resolved}`}`
       : resolved;
+  } else if (apiScheme === 'https' && apiHost && /^http:\/\//i.test(resolved)) {
+    // Backend behind reverse proxy may return http://<apiHost>/... — upgrade to https:// for iOS ATS
+    const urlHost = resolved.replace(/^http:\/\//i, '').split('/')[0].toLowerCase();
+    if (urlHost === apiHost) {
+      resolved = resolved.replace(/^http:\/\//i, 'https://');
+    }
   }
   // Only encode raw spaces so presigned URL query params (%2F, %3D, %2B) are never corrupted
   return resolved.replace(/ /g, '%20');
@@ -268,16 +277,10 @@ const ResilientAdImage: React.FC<{ uri: string; adId: string; title?: string }> 
   };
 
   if (loadError) {
-    const hostHint = /^data:/i.test(uri)
-      ? uri.slice(0, 32)
-      : uri.replace(/^(https?:\/\/[^/]+).*$/, '$1');
     return (
       <View style={styles.adFallbackWrap}>
         <Text style={styles.adFallbackTitle} numberOfLines={2}>
           {title || 'Advertisement'}
-        </Text>
-        <Text style={styles.adFallbackDebug} numberOfLines={2}>
-          {loadError} ({hostHint})
         </Text>
       </View>
     );
