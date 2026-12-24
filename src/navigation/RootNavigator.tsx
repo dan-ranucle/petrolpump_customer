@@ -62,12 +62,14 @@ const RootNavigator = () => {
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void checkSession();
+        void useNotificationStore.getState().loadNotifications();
       }
     });
 
     const intervalId = setInterval(() => {
       void checkSession();
-    }, 30000);
+      void useNotificationStore.getState().loadNotifications();
+    }, 15000);
 
     return () => {
       cleanupPush();

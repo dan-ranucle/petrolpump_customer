@@ -349,7 +349,18 @@ const showFallbackReceiptNotification = async (
               pressAction: { id: 'OPEN_DOWNLOADED_RECEIPT', launchActivity: 'default' },
             },
           }
-        : {}),
+        : {
+            ios: {
+              sound: 'default',
+              foregroundPresentationOptions: {
+                alert: true,
+                banner: true,
+                list: true,
+                sound: true,
+                badge: false,
+              },
+            },
+          }),
     });
   } catch (err) {
     console.warn('Receipt notification display error:', err);
@@ -600,6 +611,14 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
     `Receipt saved to Files (On My iPhone → Vardan FuelPerks/${fileNameWithExt})`,
     'green',
   );
+  if (NativeModules.ReceiptFileModule?.openPdf) {
+    try {
+      await NativeModules.ReceiptFileModule.openPdf(generatedPath);
+      return generatedPath;
+    } catch (previewErr) {
+      console.warn('iOS native PDF preview error, falling back to share sheet:', previewErr);
+    }
+  }
   const iosFileUrl = generatedPath.startsWith('file://')
     ? generatedPath
     : `file://${generatedPath}`;

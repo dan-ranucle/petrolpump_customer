@@ -326,6 +326,10 @@ export const displayForegroundNotification = async (
     await clearSystemFcmNotifications();
   }
 
+  if (Platform.OS === 'ios') {
+    await notifee.requestPermission().catch(() => {});
+  }
+
   await notifee.displayNotification({
     id: remoteMessage.messageId || undefined,
     title,
@@ -342,7 +346,17 @@ export const displayForegroundNotification = async (
       ...(body ? { style: { type: AndroidStyle.BIGTEXT, text: body } } : {}),
       ...(androidActions ? { actions: androidActions } : {}),
     },
-    ...(iosCategoryId ? { ios: { categoryId: iosCategoryId } } : {}),
+    ios: {
+      ...(iosCategoryId ? { categoryId: iosCategoryId } : {}),
+      sound: 'default',
+      foregroundPresentationOptions: {
+        alert: true,
+        banner: true,
+        list: true,
+        sound: true,
+        badge: true,
+      },
+    },
   });
 
   if (options?.replaceSystemBanner && Platform.OS === 'android') {
@@ -369,6 +383,25 @@ export const handleCustomerNotificationInteraction = async (
   data?: Record<string, any> | null,
   actionId?: string,
 ): Promise<void> => {
+  const rawActionType =
+    typeof data?.actionType === 'string' ? data.actionType.trim().toUpperCase() : '';
+  if (rawActionType === 'OPEN_DOWNLOADED_RECEIPT' || actionId?.toUpperCase() === 'OPEN_DOWNLOADED_RECEIPT') {
+    const target = Platform.OS === 'android' ? data?.fileUri || data?.filePath : data?.filePath;
+    if (typeof target === 'string') {
+      if (NativeModules.ReceiptFileModule?.openPdf) {
+        await NativeModules.ReceiptFileModule.openPdf(target).catch(() => {});
+      } else if (Platform.OS === 'ios') {
+        const fileUrl = target.startsWith('file://') ? target : `file://${target}`;
+        await Share.open({
+          url: fileUrl,
+          type: 'application/pdf',
+          failOnCancel: false,
+        }).catch(() => {});
+      }
+    }
+    return;
+  }
+
   const notificationId =
     typeof data?.notificationId === 'string'
       ? data.notificationId
@@ -385,24 +418,6 @@ export const handleCustomerNotificationInteraction = async (
       executeCustomerNotificationAction(notificationId, resolvedAction),
       markCustomerNotificationRead(notificationId),
     ]);
-  }
-  if (resolvedAction === 'OPEN_DOWNLOADED_RECEIPT') {
-    if (Platform.OS === 'android') {
-      const target = data?.fileUri || data?.filePath;
-      if (typeof target === 'string' && NativeModules.ReceiptFileModule?.openPdf) {
-        void NativeModules.ReceiptFileModule.openPdf(target).catch(() => {});
-      }
-    } else if (typeof data?.filePath === 'string') {
-      const fileUrl = data.filePath.startsWith('file://')
-        ? data.filePath
-        : `file://${data.filePath}`;
-      await Share.open({
-        url: fileUrl,
-        type: 'application/pdf',
-        failOnCancel: false,
-      }).catch(() => {});
-    }
-    return;
   }
   if (resolvedAction === 'ACKNOWLEDGE') {
     return;

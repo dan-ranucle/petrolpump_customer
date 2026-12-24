@@ -21,6 +21,10 @@ import { API_BASE_URL, fetchWithAuth } from '../services/apiClient';
 const normalizeMediaUrl = (rawUrl?: string | null): string | null => {
   const trimmed = rawUrl?.trim();
   if (!trimmed) return null;
+  // Preserve base64 data URIs untouched (strip embedded newlines that iOS UIImage rejects)
+  if (/^data:/i.test(trimmed)) {
+    return trimmed.replace(/\s+/g, '');
+  }
   let resolved = trimmed;
   if (!/^https?:\/\//i.test(resolved)) {
     const originMatch = API_BASE_URL.match(/^https?:\/\/[^/]+/i);

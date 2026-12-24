@@ -1,5 +1,6 @@
 #import "AppDelegate.h"
 
+#import <React/RCTBridgeModule.h>
 #import <React/RCTBundleURLProvider.h>
 #import <React/RCTConstants.h>
 #if __has_include(<Firebase/Firebase.h>)
@@ -87,6 +88,94 @@
              traitCollection:(UITraitCollection *)previousTraitCollection
 {
   [[NSNotificationCenter defaultCenter] postNotificationName:RCTWindowFrameDidChangeNotification object:self];
+}
+
+@end
+
+@interface ReceiptFileModule : NSObject <RCTBridgeModule, UIDocumentInteractionControllerDelegate>
+@property (nonatomic, strong) UIDocumentInteractionController *documentController;
+@end
+
+@implementation ReceiptFileModule
+
+RCT_EXPORT_MODULE();
+
++ (BOOL)requiresMainQueueSetup
+{
+  return NO;
+}
+
+- (dispatch_queue_t)methodQueue
+{
+  return dispatch_get_main_queue();
+}
+
+- (UIViewController *)topViewController
+{
+  UIWindow *keyWindow = nil;
+  for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+    if (scene.activationState == UISceneActivationStateForegroundActive &&
+        [scene isKindOfClass:[UIWindowScene class]]) {
+      UIWindowScene *windowScene = (UIWindowScene *)scene;
+      for (UIWindow *window in windowScene.windows) {
+        if (window.isKeyWindow) {
+          keyWindow = window;
+          break;
+        }
+      }
+      if (!keyWindow && windowScene.windows.count > 0) {
+        keyWindow = windowScene.windows.firstObject;
+      }
+      break;
+    }
+  }
+  UIViewController *topVC = keyWindow.rootViewController;
+  while (topVC.presentedViewController) {
+    topVC = topVC.presentedViewController;
+  }
+  return topVC;
+}
+
+RCT_EXPORT_METHOD(openPdf:(NSString *)filePath
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+  if (!filePath || filePath.length == 0) {
+    reject(@"INVALID_PATH", @"PDF file path is empty", nil);
+    return;
+  }
+
+  NSString *cleanPath = [filePath hasPrefix:@"file://"]
+    ? [[NSURL URLWithString:filePath] path]
+    : filePath;
+  if (!cleanPath || ![[NSFileManager defaultManager] fileExistsAtPath:cleanPath]) {
+    reject(@"FILE_NOT_FOUND", @"PDF file does not exist", nil);
+    return;
+  }
+
+  NSURL *fileURL = [NSURL fileURLWithPath:cleanPath];
+  self.documentController = [UIDocumentInteractionController interactionControllerWithURL:fileURL];
+  self.documentController.delegate = self;
+
+  BOOL presented = [self.documentController presentPreviewAnimated:YES];
+  if (presented) {
+    resolve(@YES);
+  } else {
+    UIViewController *rootVC = [self topViewController];
+    if (rootVC) {
+      BOOL menuPresented = [self.documentController presentOptionsMenuFromRect:rootVC.view.bounds
+                                                                        inView:rootVC.view
+                                                                      animated:YES];
+      resolve(@(menuPresented));
+    } else {
+      reject(@"PRESENT_FAILED", @"Unable to present PDF viewer", nil);
+    }
+  }
+}
+
+- (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)controller
+{
+  return [self topViewController];
 }
 
 @end
