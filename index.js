@@ -20,27 +20,31 @@ import {
 // Background & terminated FCM handler (must be registered outside React lifecycle).
 // Display Notifee notification for data-only pushes AND replace any plain OS FCM banner
 // when the payload includes data/action buttons so actions and colored logo appear even when app is closed.
-messaging().setBackgroundMessageHandler(async (remoteMessage) => {
-  if (!remoteMessage.data) return;
-  if (isForceLogoutPush(remoteMessage.data)) {
-    await AsyncStorage.removeItem('userToken');
-    return;
-  }
-  const shouldReplaceSystemBanner =
-    Boolean(remoteMessage.notification) &&
-    (hasCustomerActionButtons(remoteMessage.data) ||
-      Boolean(
-        remoteMessage.data.notificationId ||
-          remoteMessage.data.title ||
-          remoteMessage.data.message ||
-          remoteMessage.data.body,
-      ));
-  if (!remoteMessage.notification || shouldReplaceSystemBanner) {
-    await displayForegroundNotification(remoteMessage, {
-      replaceSystemBanner: shouldReplaceSystemBanner,
-    });
-  }
-});
+try {
+  messaging().setBackgroundMessageHandler(async (remoteMessage) => {
+    if (!remoteMessage.data) return;
+    if (isForceLogoutPush(remoteMessage.data)) {
+      await AsyncStorage.removeItem('userToken');
+      return;
+    }
+    const shouldReplaceSystemBanner =
+      Boolean(remoteMessage.notification) &&
+      (hasCustomerActionButtons(remoteMessage.data) ||
+        Boolean(
+          remoteMessage.data.notificationId ||
+            remoteMessage.data.title ||
+            remoteMessage.data.message ||
+            remoteMessage.data.body,
+        ));
+    if (!remoteMessage.notification || shouldReplaceSystemBanner) {
+      await displayForegroundNotification(remoteMessage, {
+        replaceSystemBanner: shouldReplaceSystemBanner,
+      });
+    }
+  });
+} catch (err) {
+  console.warn('[CustomerPush] Firebase background handler skipped:', err);
+}
 
 notifee.onBackgroundEvent(async ({ type, detail }) => {
   if (type === EventType.PRESS || type === EventType.ACTION_PRESS) {

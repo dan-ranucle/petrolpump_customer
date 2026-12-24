@@ -1,6 +1,7 @@
 import { Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
+import Share from 'react-native-share';
 import notifee, {
   AndroidAction,
   AndroidImportance,
@@ -73,6 +74,10 @@ export const requestCustomerNotificationPermission = async (): Promise<boolean> 
       if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
         return false;
       }
+    }
+
+    if (Platform.OS === 'ios') {
+      await notifee.requestPermission().catch(() => {});
     }
 
     const authStatus = await messaging().requestPermission();
@@ -321,6 +326,10 @@ export const displayForegroundNotification = async (
     await clearSystemFcmNotifications();
   }
 
+  if (Platform.OS === 'ios') {
+    await notifee.requestPermission().catch(() => {});
+  }
+
   await notifee.displayNotification({
     id: remoteMessage.messageId || undefined,
     title,
@@ -337,13 +346,75 @@ export const displayForegroundNotification = async (
       ...(body ? { style: { type: AndroidStyle.BIGTEXT, text: body } } : {}),
       ...(androidActions ? { actions: androidActions } : {}),
     },
-    ...(iosCategoryId ? { ios: { categoryId: iosCategoryId } } : {}),
+    ios: {
+      ...(iosCategoryId ? { categoryId: iosCategoryId } : {}),
+      sound: 'default',
+      foregroundPresentationOptions: {
+        alert: true,
+        banner: true,
+        list: true,
+        sound: true,
+        badge: true,
+      },
+    },
   });
 
   if (options?.replaceSystemBanner && Platform.OS === 'android') {
     await new Promise<void>((resolve) => setTimeout(resolve, 350));
     await clearSystemFcmNotifications();
   }
+};
+
+export const displayLocalCustomerNotification = async (
+  notification: CustomerNotification,
+): Promise<void> => {
+  const title = notification.title || 'Vardan FuelPerks';
+  const body = notification.message || '';
+  if (!title && !body) return;
+
+  const extraData =
+    notification.data && typeof notification.data === 'object' ? notification.data : {};
+  const mergedData: Record<string, any> = {
+    ...extraData,
+    notificationId: notification.id,
+    type: notification.type || '',
+    ...(notification.actionType ? { actionType: notification.actionType } : {}),
+    ...(Array.isArray(notification.actions) && notification.actions.length > 0
+      ? { actions: notification.actions }
+      : {}),
+  };
+
+  const parsedActions = parseCustomerActions(mergedData);
+  const iosCategoryId = await ensureIOSCustomerCategory(parsedActions);
+
+  const stringData: Record<string, string> = {};
+  for (const [k, v] of Object.entries(mergedData)) {
+    if (v !== undefined && v !== null) {
+      stringData[k] = typeof v === 'string' ? v : JSON.stringify(v);
+    }
+  }
+
+  if (Platform.OS === 'ios') {
+    await notifee.requestPermission().catch(() => {});
+  }
+
+  await notifee.displayNotification({
+    id: notification.id,
+    title,
+    body,
+    data: stringData,
+    ios: {
+      ...(iosCategoryId ? { categoryId: iosCategoryId } : {}),
+      sound: 'default',
+      foregroundPresentationOptions: {
+        alert: true,
+        banner: true,
+        list: true,
+        sound: true,
+        badge: true,
+      },
+    },
+  });
 };
 
 export const executeCustomerNotificationAction = async (
@@ -364,6 +435,25 @@ export const handleCustomerNotificationInteraction = async (
   data?: Record<string, any> | null,
   actionId?: string,
 ): Promise<void> => {
+  const rawActionType =
+    typeof data?.actionType === 'string' ? data.actionType.trim().toUpperCase() : '';
+  if (rawActionType === 'OPEN_DOWNLOADED_RECEIPT' || actionId?.toUpperCase() === 'OPEN_DOWNLOADED_RECEIPT') {
+    const target = Platform.OS === 'android' ? data?.fileUri || data?.filePath : data?.filePath;
+    if (typeof target === 'string') {
+      if (NativeModules.ReceiptFileModule?.openPdf) {
+        await NativeModules.ReceiptFileModule.openPdf(target).catch(() => {});
+      } else if (Platform.OS === 'ios') {
+        const fileUrl = target.startsWith('file://') ? target : `file://${target}`;
+        await Share.open({
+          url: fileUrl,
+          type: 'application/pdf',
+          failOnCancel: false,
+        }).catch(() => {});
+      }
+    }
+    return;
+  }
+
   const notificationId =
     typeof data?.notificationId === 'string'
       ? data.notificationId
@@ -380,20 +470,6 @@ export const handleCustomerNotificationInteraction = async (
       executeCustomerNotificationAction(notificationId, resolvedAction),
       markCustomerNotificationRead(notificationId),
     ]);
-  }
-  if (resolvedAction === 'OPEN_DOWNLOADED_RECEIPT') {
-    if (Platform.OS === 'android') {
-      const target = data?.fileUri || data?.filePath;
-      if (typeof target === 'string' && NativeModules.ReceiptFileModule?.openPdf) {
-        void NativeModules.ReceiptFileModule.openPdf(target).catch(() => {});
-      }
-    } else if (typeof data?.filePath === 'string') {
-      const fileUrl = data.filePath.startsWith('file://')
-        ? data.filePath
-        : `file://${data.filePath}`;
-      Linking.openURL(fileUrl).catch(() => {});
-    }
-    return;
   }
   if (resolvedAction === 'ACKNOWLEDGE') {
     return;
@@ -414,26 +490,43 @@ export const startCustomerPushListeners = (
   onIncomingNotification?: () => void,
   onForceLogout?: (message?: string) => void,
 ): (() => void) => {
-  const unsubMessage = messaging().onMessage(async (remoteMessage) => {
-    try {
-      if (isForceLogoutPush(remoteMessage.data as Record<string, any> | undefined)) {
-        onForceLogout?.('Your account is inactive. Please contact the administrator.');
-        return;
+  let unsubMessage = () => {};
+  let unsubTokenRefresh = () => {};
+  let unsubOpenedApp = () => {};
+
+  try {
+    unsubMessage = messaging().onMessage(async (remoteMessage) => {
+      try {
+        if (isForceLogoutPush(remoteMessage.data as Record<string, any> | undefined)) {
+          onForceLogout?.('Your account is inactive. Please contact the administrator.');
+          return;
+        }
+        await displayForegroundNotification(remoteMessage);
+        onIncomingNotification?.();
+      } catch (err) {
+        console.warn('[CustomerPush] Foreground display error:', err);
       }
-      await displayForegroundNotification(remoteMessage);
-      onIncomingNotification?.();
-    } catch (err) {
-      console.warn('[CustomerPush] Foreground display error:', err);
-    }
-  });
+    });
 
-  const unsubTokenRefresh = messaging().onTokenRefresh((newToken) => {
-    void refreshCustomerDeviceToken(newToken);
-  });
+    unsubTokenRefresh = messaging().onTokenRefresh((newToken) => {
+      void refreshCustomerDeviceToken(newToken);
+    });
 
-  const unsubOpenedApp = messaging().onNotificationOpenedApp((remoteMessage) => {
-    void handleCustomerNotificationInteraction(remoteMessage.data);
-  });
+    unsubOpenedApp = messaging().onNotificationOpenedApp((remoteMessage) => {
+      void handleCustomerNotificationInteraction(remoteMessage.data);
+    });
+
+    messaging()
+      .getInitialNotification()
+      .then((initialMessage) => {
+        if (initialMessage) {
+          void handleCustomerNotificationInteraction(initialMessage.data);
+        }
+      })
+      .catch((err) => console.warn('[CustomerPush] getInitialNotification failed:', err));
+  } catch (err) {
+    console.warn('[CustomerPush] Firebase listeners skipped:', err);
+  }
 
   const unsubNotifeeForeground = notifee.onForegroundEvent(({ type, detail }) => {
     if (type === EventType.PRESS || type === EventType.ACTION_PRESS) {
@@ -447,15 +540,6 @@ export const startCustomerPushListeners = (
       onIncomingNotification?.();
     }
   });
-
-  messaging()
-    .getInitialNotification()
-    .then((initialMessage) => {
-      if (initialMessage) {
-        void handleCustomerNotificationInteraction(initialMessage.data);
-      }
-    })
-    .catch((err) => console.warn('[CustomerPush] getInitialNotification failed:', err));
 
   notifee
     .getInitialNotification()

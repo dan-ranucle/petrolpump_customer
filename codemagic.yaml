@@ -9,8 +9,9 @@ workflows:
         XCODE_SCHEME: "PetrolpumpApp"
         # Needed by ios/Podfile for @react-native-firebase Swift pods
         USE_FRAMEWORKS: "static"
+        RCT_NEW_ARCH_ENABLED: "0"
         # Override in Codemagic UI environment variables or replace with a server URL reachable from your iPhone
-        API_URL: "http://192.168.1.36:5000/api/v1"
+        API_URL: "https://rewardapi.vardanrealty.com/api/v1"
       node: 20
       xcode: latest
       cocoapods: default
@@ -36,6 +37,7 @@ workflows:
           cd ios && pod install --repo-update
       - name: Build unsigned iOS IPA
         script: |
+          set -euo pipefail
           xcodebuild -workspace "ios/$XCODE_WORKSPACE" \
             -scheme "$XCODE_SCHEME" \
             -configuration Release \
@@ -51,10 +53,18 @@ workflows:
             echo "Expected .app bundle not found at $APP_PATH"
             exit 1
           fi
+          if [ ! -f "$APP_PATH/PetrolpumpApp" ]; then
+            echo "Main executable missing inside $APP_PATH (expected $APP_PATH/PetrolpumpApp)"
+            exit 1
+          fi
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "React Native JS bundle missing inside $APP_PATH (expected $APP_PATH/main.jsbundle)"
+            exit 1
+          fi
           rm -rf build/ios/Payload build/ios/ipa
           mkdir -p build/ios/Payload build/ios/ipa
           cp -R "$APP_PATH" build/ios/Payload/
-          (cd build/ios && zip -r ipa/PetrolpumpApp-unsigned.ipa Payload)
+          (cd build/ios && zip -ry ipa/PetrolpumpApp-unsigned.ipa Payload)
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
@@ -77,8 +87,9 @@ workflows:
         XCODE_SCHEME: "PetrolpumpApp"
         # Needed by ios/Podfile for @react-native-firebase Swift pods
         USE_FRAMEWORKS: "static"
+        RCT_NEW_ARCH_ENABLED: "0"
         # Override in Codemagic UI environment variables with your production API URL
-        API_URL: "https://your-production-api.com/api/v1"
+        API_URL: "https://rewardapi.vardanrealty.com/api/v1"
       node: 20
       xcode: latest
       cocoapods: default

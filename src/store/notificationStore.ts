@@ -1,6 +1,8 @@
 import { create } from 'zustand';
+import { Platform } from 'react-native';
 import {
   CustomerNotification,
+  displayLocalCustomerNotification,
   fetchCustomerNotifications,
   markAllCustomerNotificationsRead,
   markCustomerNotificationRead,
@@ -16,6 +18,9 @@ interface NotificationState {
   reset: () => void;
 }
 
+let hasInitialNotificationLoad = false;
+const knownNotificationIds = new Set<string>();
+
 export const useNotificationStore = create<NotificationState>((set, get) => ({
   notifications: [],
   unreadCount: 0,
@@ -25,6 +30,18 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     set({ loading: true });
     try {
       const list = await fetchCustomerNotifications();
+
+      if (Platform.OS === 'ios') {
+        if (hasInitialNotificationLoad) {
+          const newlyArrived = list.filter((n) => !n.read && !knownNotificationIds.has(n.id));
+          for (const item of newlyArrived.slice(0, 3)) {
+            await displayLocalCustomerNotification(item).catch(() => {});
+          }
+        }
+        list.forEach((n) => knownNotificationIds.add(n.id));
+        hasInitialNotificationLoad = true;
+      }
+
       set({
         notifications: list,
         unreadCount: list.filter((n) => !n.read).length,
@@ -60,6 +77,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     }
   },
 
-  reset: () => set({ notifications: [], unreadCount: 0, loading: false }),
+  reset: () => {
+    hasInitialNotificationLoad = false;
+    knownNotificationIds.clear();
+    set({ notifications: [], unreadCount: 0, loading: false });
+  },
 }));
 

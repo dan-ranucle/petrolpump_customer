@@ -1,7 +1,9 @@
 import { Platform, PermissionsAndroid, NativeModules } from 'react-native';
 import RNFS from 'react-native-fs';
 import notifee, { AndroidImportance } from '@notifee/react-native';
+import Share from 'react-native-share';
 import jsPDF from 'jspdf';
+import { showCustomToast } from '../store/toastStore';
 
 // Try importing RNHTMLtoPDF dynamically if available natively
 let RNHTMLtoPDF: any = null;
@@ -323,6 +325,9 @@ const showFallbackReceiptNotification = async (
       });
     }
 
+    if (Platform.OS === 'ios') {
+      await notifee.requestPermission().catch(() => {});
+    }
     await notifee.displayNotification({
       title: 'Receipt Downloaded',
       body: `${fileName} saved. Tap to open.`,
@@ -344,7 +349,18 @@ const showFallbackReceiptNotification = async (
               pressAction: { id: 'OPEN_DOWNLOADED_RECEIPT', launchActivity: 'default' },
             },
           }
-        : {}),
+        : {
+            ios: {
+              sound: 'default',
+              foregroundPresentationOptions: {
+                alert: true,
+                banner: true,
+                list: true,
+                sound: true,
+                badge: false,
+              },
+            },
+          }),
     });
   } catch (err) {
     console.warn('Receipt notification display error:', err);
@@ -591,5 +607,29 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
   }
 
   await showFallbackReceiptNotification(fileNameWithExt, generatedPath);
+  showCustomToast(
+    `Receipt saved to Files (On My iPhone → Vardan FuelPerks/${fileNameWithExt})`,
+    'green',
+  );
+  if (NativeModules.ReceiptFileModule?.openPdf) {
+    try {
+      await NativeModules.ReceiptFileModule.openPdf(generatedPath);
+      return generatedPath;
+    } catch (previewErr) {
+      console.warn('iOS native PDF preview error, falling back to share sheet:', previewErr);
+    }
+  }
+  const iosFileUrl = generatedPath.startsWith('file://')
+    ? generatedPath
+    : `file://${generatedPath}`;
+  await Share.open({
+    title: fileNameWithExt,
+    url: iosFileUrl,
+    type: 'application/pdf',
+    filename: sanitizedFileName,
+    failOnCancel: false,
+  }).catch((shareErr) => {
+    console.warn('iOS receipt share sheet error:', shareErr);
+  });
   return generatedPath;
 };
