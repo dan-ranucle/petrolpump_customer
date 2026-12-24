@@ -15,6 +15,18 @@ export interface GeofenceResult {
 }
 
 class LocationService {
+  private iosConfigured = false;
+
+  private ensureIosConfigured() {
+    if (Platform.OS === 'ios' && !this.iosConfigured) {
+      this.iosConfigured = true;
+      Geolocation.setRNConfiguration({
+        skipPermissionRequests: false,
+        authorizationLevel: 'whenInUse',
+      });
+    }
+  }
+
   async requestLocationPermission(): Promise<boolean> {
     if (Platform.OS === 'android') {
       try {
@@ -34,21 +46,16 @@ class LocationService {
         return false;
       }
     }
-    // Request iOS location authorization and wait for the user's response
-    return new Promise((resolve) => {
-      try {
-        Geolocation.requestAuthorization(
-          () => resolve(true),
-          () => resolve(false),
-        );
-      } catch (err) {
-        console.warn(err);
-        resolve(false);
-      }
-    });
+
+    // On iOS, Geolocation.requestAuthorization(success, error) never fires its callback
+    // when permission was already granted or denied (CLLocationManager only notifies on status change),
+    // causing an infinite hang. Instead, let getCurrentPosition handle authorization natively with its timeout.
+    this.ensureIosConfigured();
+    return true;
   }
 
   getCurrentLocation(): Promise<LocationResult> {
+    this.ensureIosConfigured();
     return new Promise((resolve, reject) => {
       // 1. Try low accuracy (network / cellular / wifi / cached location) first - fast & reliable
       Geolocation.getCurrentPosition(
@@ -59,6 +66,10 @@ class LocationService {
           });
         },
         (firstError) => {
+          if (firstError?.code === 1) {
+            reject(new Error('LOCATION_PERMISSION_DENIED'));
+            return;
+          }
           console.warn('Low accuracy location request failed, trying high accuracy GPS fallback:', firstError);
           // 2. Fallback to high accuracy GPS
           Geolocation.getCurrentPosition(
@@ -70,13 +81,15 @@ class LocationService {
             },
             (secondError) => {
               console.warn('High accuracy location request failed:', secondError);
-              if (secondError.code === 3 || secondError.message?.includes('timed out')) {
+              if (secondError?.code === 1) {
+                reject(new Error('LOCATION_PERMISSION_DENIED'));
+              } else if (secondError?.code === 3 || secondError?.message?.includes('timed out')) {
                 reject(new Error('Location request timed out. Please ensure GPS/Location service is enabled on your device.'));
               } else {
                 reject(secondError);
               }
             },
-            { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
           );
         },
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }

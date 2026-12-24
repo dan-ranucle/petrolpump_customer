@@ -76,6 +76,10 @@ export const requestCustomerNotificationPermission = async (): Promise<boolean> 
       }
     }
 
+    if (Platform.OS === 'ios') {
+      await notifee.requestPermission().catch(() => {});
+    }
+
     const authStatus = await messaging().requestPermission();
     return (
       authStatus === messaging.AuthorizationStatus.AUTHORIZED ||

@@ -16,7 +16,26 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Video from 'react-native-video';
-import { fetchWithAuth } from '../services/apiClient';
+import { API_BASE_URL, fetchWithAuth } from '../services/apiClient';
+
+const normalizeMediaUrl = (rawUrl?: string | null): string | null => {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return null;
+  let resolved = trimmed;
+  if (!/^https?:\/\//i.test(resolved)) {
+    const originMatch = API_BASE_URL.match(/^https?:\/\/[^/]+/i);
+    const origin = originMatch ? originMatch[0] : '';
+    resolved = origin
+      ? `${origin}${resolved.startsWith('/') ? resolved : `/${resolved}`}`
+      : resolved;
+  }
+  try {
+    // Encode spaces / special chars that Android Image tolerates but iOS NSURL rejects
+    return encodeURI(decodeURI(resolved));
+  } catch {
+    return resolved.replace(/ /g, '%20');
+  }
+};
 
 export type AdDisplayFormat =
   | 'CIRCLE'
@@ -195,12 +214,14 @@ const AdTicker = () => {
       const history = await loadViewHistory();
       const now = new Date();
 
-      const eligible = incoming.filter((ad) => {
-        if (!ad.mediaUrl) return false;
-        if (!matchesSchedule(ad, now)) return false;
-        const adHistory = Array.isArray(history[ad.id]) ? history[ad.id] : [];
-        return matchesFrequencyCaps(ad, adHistory, now);
-      });
+      const eligible = incoming
+        .map((ad) => ({ ...ad, mediaUrl: normalizeMediaUrl(ad.mediaUrl) }))
+        .filter((ad) => {
+          if (!ad.mediaUrl) return false;
+          if (!matchesSchedule(ad, now)) return false;
+          const adHistory = Array.isArray(history[ad.id]) ? history[ad.id] : [];
+          return matchesFrequencyCaps(ad, adHistory, now);
+        });
 
       sessionAdsCache = eligible;
       sessionLoaded = true;

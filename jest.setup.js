@@ -36,6 +36,7 @@ jest.mock('@notifee/react-native', () => ({
     onBackgroundEvent: jest.fn(),
     getInitialNotification: jest.fn(() => Promise.resolve(null)),
     setNotificationCategories: jest.fn(() => Promise.resolve()),
+    requestPermission: jest.fn(() => Promise.resolve({ authorizationStatus: 1 })),
   },
   AndroidImportance: { HIGH: 4, DEFAULT: 3 },
   AndroidStyle: { BIGTEXT: 1 },
