@@ -35,12 +35,8 @@ const normalizeMediaUrl = (rawUrl?: string | null): string | null => {
       ? `${origin}${resolved.startsWith('/') ? resolved : `/${resolved}`}`
       : resolved;
   }
-  try {
-    // Encode spaces / special chars that Android Image tolerates but iOS NSURL rejects
-    return encodeURI(decodeURI(resolved));
-  } catch {
-    return resolved.replace(/ /g, '%20');
-  }
+  // Only encode raw spaces so presigned URL query params (%2F, %3D, %2B) are never corrupted
+  return resolved.replace(/ /g, '%20');
 };
 
 export type AdDisplayFormat =
@@ -200,26 +196,66 @@ const ResilientAdImage: React.FC<{ uri: string; adId: string; title?: string }> 
   const isSvg = /\.svg(\?.*)?$/i.test(resolvedUri) || /^data:image\/svg\+xml/i.test(resolvedUri);
 
   const handleImageError = async (errMsg?: string) => {
-    if (triedLocalDownload || /^data:/i.test(uri) || /^file:/i.test(uri)) {
+    if (triedLocalDownload || /^file:/i.test(resolvedUri)) {
       setLoadError(errMsg || 'Image failed to load');
       return;
     }
     setTriedLocalDownload(true);
+    const safeId = adId.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    // If base64 data URI failed in iOS <Image>, write it to a local cache file and render file://
+    const dataMatch = uri.match(/^data:image\/([a-zA-Z0-9.+-]+);base64,(.+)$/i);
+    if (dataMatch) {
+      try {
+        const rawExt = dataMatch[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+        const localPath = `${RNFS.CachesDirectoryPath}/ad_${safeId}.${rawExt}`;
+        await RNFS.writeFile(localPath, dataMatch[2], 'base64');
+        setResolvedUri(`file://${localPath}`);
+        setLoadError(null);
+        return;
+      } catch (e: any) {
+        setLoadError(`base64: ${e?.message || 'write failed'}`);
+        return;
+      }
+    }
+
+    if (/^data:/i.test(uri)) {
+      setLoadError(errMsg || 'Unsupported data URI');
+      return;
+    }
+
     try {
-      const token = await AsyncStorage.getItem('userToken');
       const extMatch = uri.split('?')[0].match(/\.(png|jpe?g|gif|webp|bmp)$/i);
       const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
-      const safeId = adId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const localPath = `${RNFS.CachesDirectoryPath}/ad_${safeId}.${ext}`;
-      const res = await RNFS.downloadFile({
+
+      // First try WITHOUT Authorization header (S3/R2/GCS presigned URLs reject Authorization headers with 400)
+      let res = await RNFS.downloadFile({
         fromUrl: uri,
         toFile: localPath,
         headers: {
           Accept: 'image/*,*/*;q=0.8',
           'Bypass-Tunnel-Reminder': 'true',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       }).promise;
+
+      // Retry with Bearer token only if our own API origin returned 401/403
+      const apiOrigin = API_BASE_URL.match(/^https?:\/\/[^/]+/i)?.[0] || '';
+      if ((res.statusCode === 401 || res.statusCode === 403) && apiOrigin && uri.startsWith(apiOrigin)) {
+        const token = await AsyncStorage.getItem('userToken');
+        if (token) {
+          res = await RNFS.downloadFile({
+            fromUrl: uri,
+            toFile: localPath,
+            headers: {
+              Accept: 'image/*,*/*;q=0.8',
+              'Bypass-Tunnel-Reminder': 'true',
+              Authorization: `Bearer ${token}`,
+            },
+          }).promise;
+        }
+      }
+
       if (res.statusCode >= 200 && res.statusCode < 300) {
         setResolvedUri(`file://${localPath}`);
         setLoadError(null);
@@ -232,10 +268,16 @@ const ResilientAdImage: React.FC<{ uri: string; adId: string; title?: string }> 
   };
 
   if (loadError) {
+    const hostHint = /^data:/i.test(uri)
+      ? uri.slice(0, 32)
+      : uri.replace(/^(https?:\/\/[^/]+).*$/, '$1');
     return (
       <View style={styles.adFallbackWrap}>
         <Text style={styles.adFallbackTitle} numberOfLines={2}>
           {title || 'Advertisement'}
+        </Text>
+        <Text style={styles.adFallbackDebug} numberOfLines={2}>
+          {loadError} ({hostHint})
         </Text>
       </View>
     );
@@ -564,6 +606,12 @@ const styles = StyleSheet.create({
     color: '#052333',
     fontSize: 15,
     fontWeight: '700',
+    textAlign: 'center',
+  },
+  adFallbackDebug: {
+    marginTop: 6,
+    color: '#64748B',
+    fontSize: 11,
     textAlign: 'center',
   },
   videoPlayer: {
